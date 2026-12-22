@@ -1,0 +1,101 @@
+{
+  "bands": {
+    "colorSource": "Palette",
+    "colors": [
+      [
+        0.96,
+        0.96,
+        0.96
+      ],
+      [
+        1.0,
+        1.0,
+        1.0
+      ],
+      [
+        1.0,
+        1.0,
+        1.0
+      ],
+      [
+        1.0,
+        1.0,
+        1.0
+      ]
+    ],
+    "count": 1,
+    "offset": 0.0,
+    "softness": 0.0,
+    "wrap": 0.1
+  },
+  "format": "lookdev-style",
+  "glow": {
+    "color": [
+      0.3,
+      0.8,
+      1.0
+    ],
+    "opacity": 1.0,
+    "power": 2.5,
+    "strength": 0.0
+  },
+  "highlights": {
+    "rim": 0.0,
+    "rimColor": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "rimWidth": 0.3,
+    "specColor": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "specSize": 0.15,
+    "specular": 0.0
+  },
+  "name": "Bitmap",
+  "outline": {
+    "color": [
+      0.02,
+      0.02,
+      0.02
+    ],
+    "depth": 1.0,
+    "enabled": true,
+    "normal": 1.0,
+    "offset": [
+      0.0,
+      0.0
+    ],
+    "width": 1.0
+  },
+  "pattern": {
+    "angle": 45.0,
+    "bias": 0.0,
+    "contrast": 1.2,
+    "inLights": false,
+    "ink": [
+      0.02,
+      0.02,
+      0.02
+    ],
+    "scale": 3.0,
+    "space": "Screen",
+    "type": "Dither"
+  },
+  "post": {
+    "background": [
+      0.13,
+      0.13,
+      0.15
+    ],
+    "colorShift": 0.0,
+    "paperGrain": 0.0,
+    "scanlineSpacing": 4.0,
+    "scanlines": 0.0,
+    "vignette": 0.0
+  },
+  "version": 1
+}

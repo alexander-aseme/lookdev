@@ -22,6 +22,9 @@ struct Primitive {
     glm::mat4 transform{1.0f};      // node's world transform inside the model
     glm::vec4 baseColor{1.0f};      // glTF baseColorFactor (linear)
     GLuint baseColorTexture = 0;    // 0 = none
+    float metallic = 0.0f;          // glTF metallicFactor (defaults suit non-glTF shapes)
+    float roughness = 0.5f;         // glTF roughnessFactor
+    GLuint metalRoughTexture = 0;   // G = roughness, B = metallic; 0 = none
 };
 
 // Everything needed to draw one imported (or built-in) model.

@@ -1,0 +1,101 @@
+{
+  "bands": {
+    "colorSource": "Palette",
+    "colors": [
+      [
+        0.2,
+        0.07,
+        0.32
+      ],
+      [
+        0.86,
+        0.24,
+        0.52
+      ],
+      [
+        1.0,
+        0.84,
+        0.36
+      ],
+      [
+        1.0,
+        1.0,
+        1.0
+      ]
+    ],
+    "count": 3,
+    "offset": 0.0,
+    "softness": 0.0,
+    "wrap": 0.15
+  },
+  "format": "lookdev-style",
+  "glow": {
+    "color": [
+      0.3,
+      0.8,
+      1.0
+    ],
+    "opacity": 1.0,
+    "power": 2.5,
+    "strength": 0.0
+  },
+  "highlights": {
+    "rim": 0.0,
+    "rimColor": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "rimWidth": 0.3,
+    "specColor": [
+      1.0,
+      0.98,
+      0.9
+    ],
+    "specSize": 0.08,
+    "specular": 1.0
+  },
+  "name": "Ink & Dots",
+  "outline": {
+    "color": [
+      0.08,
+      0.02,
+      0.12
+    ],
+    "depth": 1.0,
+    "enabled": true,
+    "normal": 1.0,
+    "offset": [
+      0.0,
+      0.0
+    ],
+    "width": 1.6
+  },
+  "pattern": {
+    "angle": 45.0,
+    "bias": 0.2,
+    "contrast": 1.7,
+    "inLights": false,
+    "ink": [
+      0.16,
+      0.04,
+      0.26
+    ],
+    "scale": 7.0,
+    "space": "Anchored",
+    "type": "Dots"
+  },
+  "post": {
+    "background": [
+      0.96,
+      0.93,
+      0.85
+    ],
+    "colorShift": 2.0,
+    "paperGrain": 0.08,
+    "scanlineSpacing": 4.0,
+    "scanlines": 0.0,
+    "vignette": 0.0
+  },
+  "version": 1
+}

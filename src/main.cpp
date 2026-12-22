@@ -1,8 +1,11 @@
 // Lookdev: a stylized look-development viewer.
-// Day 1: load a glTF model, orbit around it, light it, and tweak it in an ImGui panel.
+// Load a glTF model, place it with gizmos, and render it in a range of styles
+// (comic halftone, pencil, noir, hologram, ...) built from shared shader layers.
 // The same code builds natively and for the browser (Emscripten + WebGL 2).
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -11,71 +14,59 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtx/euler_angles.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <ImGuizmo.h>
 #include <stb_image_write.h>
 
-#include "render/gl.h"
-#include "render/shader.h"
-#include "scene/camera.h"
+#include "app.h"
 #include "scene/gltf_loader.h"
-#include "scene/mesh.h"
+#include "style/style_io.h"
+#include "ui/panel.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #endif
 
+// ---------------------------------------------------------------------------
+// Transform and actions (declared in app.h).
+// ---------------------------------------------------------------------------
+
+// Built with ImGuizmo's own convention so gizmo edits and slider edits agree.
+glm::mat4 Transform::matrix() const {
+    glm::mat4 m;
+    ImGuizmo::RecomposeMatrixFromComponents(&translate.x, &rotateDeg.x, &scale.x, glm::value_ptr(m));
+    return m;
+}
+
 namespace {
-
-enum class ViewMode : int { Lit, BaseColor, Normals, UVs };
-
-struct Settings {
-    ViewMode mode = ViewMode::Lit;
-    glm::vec3 background{0.11f, 0.11f, 0.13f};
-    // Light: spherical angles in degrees so the sliders read naturally.
-    float lightAzimuth = -50.0f, lightElevation = 35.0f, lightIntensity = 2.2f;
-    float exposure = 1.0f;
-    glm::vec3 lightColor{1.0f, 0.96f, 0.9f};
-    glm::vec3 skyColor{0.20f, 0.22f, 0.27f}, groundColor{0.08f, 0.07f, 0.06f};
-    float shininess = 48.0f, specular = 0.35f;
-    bool cullBackFaces = false;
-    // Model transform (gizmos replace these sliders on day 2).
-    glm::vec3 translate{0.0f}, rotateDeg{0.0f};
-    float scale = 1.0f;
-};
-
-struct App {
-    GLFWwindow* window = nullptr;
-    render::Shader shader;
-    scene::Model model;
-    scene::OrbitCamera camera;
-    Settings s;
-    std::string status;            // last load or shader error, shown in the panel
-    std::string pendingLoad;       // set by drag-and-drop, loaded at the start of the next frame
-    char pathInput[512] = "assets/models/";
-    std::string screenshotPath;    // --screenshot <file.png>: save one frame and quit
-    int frameIndex = 0;
-};
 
 App* g_app = nullptr;
 
-// Model matrix that normalizes the model to the origin and unit-ish size, then
-// applies the user's transform. Keeps lights and camera sensible for any file.
-glm::mat4 userTransform(const App& app) {
-    glm::vec3 r = glm::radians(app.s.rotateDeg);
-    return glm::translate(glm::mat4(1.0f), app.s.translate) *
-           glm::eulerAngleYXZ(r.y, r.x, r.z) *
-           glm::scale(glm::mat4(1.0f), glm::vec3(app.s.scale));
-}
+// The default framing distance for a unit-radius model (see OrbitCamera::frame).
+// Anchored patterns are authored at this distance.
+float referenceDistance(const scene::OrbitCamera& cam) { return 1.3f / std::sin(cam.fovY * 0.5f); }
 
+// Centers the model at the origin and scales it to radius 1, so lights,
+// camera and pattern sizes behave the same for any file.
 glm::mat4 normalizeTransform(const scene::Model& m) {
     float r = m.radius() > 0.0f ? m.radius() : 1.0f;
     return glm::scale(glm::mat4(1.0f), glm::vec3(1.0f / r)) * glm::translate(glm::mat4(1.0f), -m.center());
 }
 
-void frameModel(App& app) { app.camera.frame(app.s.translate, 1.0f * app.s.scale); }
+void setStatus(App& app, const std::string& s) {
+    app.status = s;
+    std::printf("%s\n", s.c_str());
+}
+
+}  // namespace
+
+void frameModel(App& app) {
+    const glm::vec3& s = app.doc.transform.scale;
+    app.camera.frame(app.doc.transform.translate, std::max({std::abs(s.x), std::abs(s.y), std::abs(s.z)}));
+}
 
 void setModel(App& app, scene::Model&& m) {
     app.model.destroy();
@@ -88,141 +79,152 @@ void loadModelFile(App& app, const std::string& path) {
     std::string err;
     if (scene::loadGltf(path, m, err)) {
         setModel(app, std::move(m));
-        app.status = "Loaded " + app.model.name;
+        setStatus(app, "Loaded " + app.model.name);
     } else {
-        app.status = err;
+        setStatus(app, err);
     }
-    std::printf("%s\n", app.status.c_str());
 }
 
 void reloadShaders(App& app) {
-    if (app.shader.load("assets/shaders/model.vert", "assets/shaders/model.frag")) app.status = "Shaders reloaded";
-    else app.status = app.shader.error();
-    std::printf("%s\n", app.status.c_str());
+    std::string err;
+    setStatus(app, app.renderer.reloadShaders(err) ? "Shaders reloaded" : err);
 }
 
+void applyPreset(App& app, int index) {
+    const auto& list = style::presets();
+    if (index < 0 || index >= int(list.size())) return;
+    app.doc.style = list[size_t(index)];
+    app.doc.stylized = true;
+}
+
+void undo(App& app) {
+    if (app.history.undo(app.doc)) app.committed = app.doc;
+}
+
+void redo(App& app) {
+    if (app.history.redo(app.doc)) app.committed = app.doc;
+}
+
+void saveStyle(App& app, const std::string& path) {
+    std::error_code ec;
+    auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+    std::string target = path;
+    if (target.empty() || target.back() == '/' || target.back() == '\\') {
+        // A folder was given: name the file after the style.
+        std::string file;
+        for (char c : app.doc.style.name) {
+            if (std::isalnum(static_cast<unsigned char>(c))) file += char(std::tolower(static_cast<unsigned char>(c)));
+            else if (!file.empty() && file.back() != '_') file += '_';  // "Ink & Dots" -> "ink_dots"
+        }
+        while (!file.empty() && file.back() == '_') file.pop_back();
+        target += (file.empty() ? "style" : file) + ".json";
+    }
+    std::string err;
+    if (style::saveFile(app.doc.style, target, err)) {
+        std::snprintf(app.stylePath, sizeof app.stylePath, "%s", target.c_str());
+        setStatus(app, "Saved " + target);
+    } else {
+        setStatus(app, err);
+    }
+}
+
+void loadStyle(App& app, const std::string& path) {
+    std::string err;
+    style::Style s;
+    if (style::loadFile(path, s, err)) {
+        app.doc.style = std::move(s);
+        app.doc.stylized = true;
+        setStatus(app, "Loaded style " + app.doc.style.name);
+    } else {
+        setStatus(app, err);
+    }
+}
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// Input.
+// ---------------------------------------------------------------------------
+
 void onDrop(GLFWwindow*, int count, const char** paths) {
-    // A dropped .gltf may come with its .bin and textures; pick the model file.
+    // A dropped .gltf may come with its .bin and textures: pick the model file.
+    // A dropped style .json is loaded as a style.
     for (int i = 0; i < count; ++i) {
         std::string ext = std::filesystem::path(paths[i]).extension().string();
         for (auto& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
         if (ext == ".gltf" || ext == ".glb") { g_app->pendingLoad = paths[i]; return; }
+        if (ext == ".json") { loadStyle(*g_app, paths[i]); return; }
     }
-    g_app->status = "Drop a .glb or .gltf file";
+    g_app->status = "Drop a .glb / .gltf model or a style .json";
 }
 
-void handleCameraInput(App& app, float viewportHeight) {
+void handleKeys(App& app) {
+    const ImGuiIO& io = ImGui::GetIO();
+    if (io.WantTextInput) return;
+    auto pressed = [](ImGuiKey k) { return ImGui::IsKeyPressed(k, false); };
+
+    if (io.KeyCtrl) {
+        if (pressed(ImGuiKey_Z)) io.KeyShift ? redo(app) : undo(app);
+        if (pressed(ImGuiKey_Y)) redo(app);
+        return;
+    }
+    if (pressed(ImGuiKey_Tab)) app.doc.stylized = !app.doc.stylized;
+    if (pressed(ImGuiKey_F)) frameModel(app);
+    if (pressed(ImGuiKey_F5)) reloadShaders(app);
+    if (pressed(ImGuiKey_Space)) app.scene.turntable = !app.scene.turntable;
+    if (pressed(ImGuiKey_C)) app.scene.compare = !app.scene.compare;
+    if (pressed(ImGuiKey_W)) app.scene.gizmoOperation = 0;
+    if (pressed(ImGuiKey_E)) app.scene.gizmoOperation = 1;
+    if (pressed(ImGuiKey_R)) app.scene.gizmoOperation = 2;
+    for (int i = 0; i < 10; ++i)  // 1..9, then 0 for the tenth preset
+        if (pressed(ImGuiKey(int(ImGuiKey_0) + (i + 1) % 10))) applyPreset(app, i);
+}
+
+void handleMouse(App& app, float windowHeight) {
     ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantCaptureMouse) {
-        if (io.MouseDown[0]) app.camera.orbit(io.MouseDelta.x, io.MouseDelta.y);
-        if (io.MouseDown[1] || io.MouseDown[2]) app.camera.pan(io.MouseDelta.x, io.MouseDelta.y, viewportHeight);
-        if (io.MouseWheel != 0.0f) app.camera.zoom(io.MouseWheel);
+    float splitX = app.scene.split * io.DisplaySize.x;
+
+    if (app.draggingSplit) {
+        if (io.MouseDown[0]) app.scene.split = std::clamp(io.MousePos.x / io.DisplaySize.x, 0.05f, 0.95f);
+        else app.draggingSplit = false;
+        return;
     }
-    if (!io.WantCaptureKeyboard) {
-        if (ImGui::IsKeyPressed(ImGuiKey_F)) frameModel(app);
-        if (ImGui::IsKeyPressed(ImGuiKey_R)) reloadShaders(app);
+    if (io.WantCaptureMouse || ImGuizmo::IsOver() || ImGuizmo::IsUsing()) return;
+    if (app.scene.compare && ImGui::IsMouseClicked(0) && std::abs(io.MousePos.x - splitX) < 6.0f) {
+        app.draggingSplit = true;
+        return;
     }
+    if (io.MouseDown[0]) app.camera.orbit(io.MouseDelta.x, io.MouseDelta.y);
+    if (io.MouseDown[1] || io.MouseDown[2]) app.camera.pan(io.MouseDelta.x, io.MouseDelta.y, windowHeight);
+    if (io.MouseWheel != 0.0f) app.camera.zoom(io.MouseWheel);
 }
 
-void drawPanel(App& app) {
-    Settings& s = app.s;
-    ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(320, 0), ImGuiCond_FirstUseEver);
-    ImGui::Begin("Lookdev");
+void handleGizmo(App& app, const glm::mat4& view, const glm::mat4& proj) {
+    if (!app.scene.showGizmo) return;
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGuizmo::SetOrthographic(false);
+    ImGuizmo::SetDrawlist(ImGui::GetBackgroundDrawList());
+    ImGuizmo::SetRect(0, 0, io.DisplaySize.x, io.DisplaySize.y);
 
-    if (ImGui::CollapsingHeader("Model", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Text("%s  (%zu triangles, %zu draws)", app.model.name.c_str(), app.model.triangleCount,
-                    app.model.primitives.size());
-        if (ImGui::Button("Sphere")) setModel(app, scene::makeSphere());
-        ImGui::SameLine();
-        if (ImGui::Button("Torus")) setModel(app, scene::makeTorus());
-        ImGui::SameLine();
-        if (ImGui::Button("Cube")) setModel(app, scene::makeCube());
-        ImGui::InputText("##path", app.pathInput, sizeof app.pathInput);
-        ImGui::SameLine();
-        if (ImGui::Button("Load")) loadModelFile(app, app.pathInput);
-        ImGui::TextDisabled("Or drag a .glb / .gltf onto the window.");
-    }
-
-    if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::DragFloat3("Translate", &s.translate.x, 0.01f);
-        ImGui::DragFloat3("Rotate", &s.rotateDeg.x, 0.5f, -360.0f, 360.0f, "%.1f deg");
-        ImGui::DragFloat("Scale", &s.scale, 0.01f, 0.01f, 100.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-        if (ImGui::Button("Reset transform")) { s.translate = {}; s.rotateDeg = {}; s.scale = 1.0f; }
-        ImGui::SameLine();
-        if (ImGui::Button("Frame (F)")) frameModel(app);
-    }
-
-    if (ImGui::CollapsingHeader("Shading", ImGuiTreeNodeFlags_DefaultOpen)) {
-        const char* modes[] = {"Lit", "Base color", "Normals", "UVs"};
-        int mode = int(s.mode);
-        if (ImGui::Combo("View", &mode, modes, IM_ARRAYSIZE(modes))) s.mode = ViewMode(mode);
-        ImGui::SliderFloat("Shininess", &s.shininess, 1.0f, 256.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-        ImGui::SliderFloat("Specular", &s.specular, 0.0f, 1.0f);
-        ImGui::Checkbox("Cull back faces", &s.cullBackFaces);
-        if (ImGui::Button("Reload shaders (R)")) reloadShaders(app);
-    }
-
-    if (ImGui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::SliderFloat("Azimuth", &s.lightAzimuth, -180.0f, 180.0f, "%.0f deg");
-        ImGui::SliderFloat("Elevation", &s.lightElevation, -89.0f, 89.0f, "%.0f deg");
-        ImGui::SliderFloat("Intensity", &s.lightIntensity, 0.0f, 10.0f);
-        ImGui::SliderFloat("Exposure", &s.exposure, 0.1f, 4.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-        ImGui::ColorEdit3("Light color", &s.lightColor.x);
-        ImGui::ColorEdit3("Sky ambient", &s.skyColor.x);
-        ImGui::ColorEdit3("Ground ambient", &s.groundColor.x);
-        ImGui::ColorEdit3("Background", &s.background.x);
-    }
-
-    ImGui::Separator();
-    ImGui::Text("%.1f fps  (%.2f ms)", ImGui::GetIO().Framerate, 1000.0f / ImGui::GetIO().Framerate);
-    ImGui::TextDisabled("LMB orbit · RMB/MMB pan · wheel zoom");
-    if (!app.status.empty()) ImGui::TextWrapped("%s", app.status.c_str());
-    ImGui::End();
+    const ImGuizmo::OPERATION ops[3] = {ImGuizmo::TRANSLATE, ImGuizmo::ROTATE, ImGuizmo::SCALE};
+    Transform& xf = app.doc.transform;
+    glm::mat4 m = xf.matrix();
+    // Scaling always happens along the model's own axes.
+    ImGuizmo::MODE mode = app.scene.gizmoOperation == 2 ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+    if (ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(proj), ops[app.scene.gizmoOperation], mode,
+                             glm::value_ptr(m)))
+        ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(m), &xf.translate.x, &xf.rotateDeg.x, &xf.scale.x);
 }
 
-void drawModel(App& app, int fbW, int fbH) {
-    if (!app.shader.valid() || app.model.empty()) return;
-    const Settings& s = app.s;
+// ---------------------------------------------------------------------------
+// Frame.
+// ---------------------------------------------------------------------------
 
-    glEnable(GL_DEPTH_TEST);
-    if (s.cullBackFaces) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
-
-    float az = glm::radians(s.lightAzimuth), el = glm::radians(s.lightElevation);
-    glm::vec3 lightDir(std::cos(el) * std::sin(az), std::sin(el), std::cos(el) * std::cos(az));
-
-    const render::Shader& sh = app.shader;
-    sh.use();
-    sh.set("uViewProj", app.camera.projection(float(fbW) / float(std::max(fbH, 1))) * app.camera.view());
-    sh.set("uCameraPos", app.camera.position());
-    sh.set("uLightDir", glm::normalize(lightDir));
-    sh.set("uLightColor", s.lightColor * s.lightIntensity);
-    sh.set("uSkyColor", s.skyColor);
-    sh.set("uGroundColor", s.groundColor);
-    sh.set("uShininess", s.shininess);
-    sh.set("uSpecular", s.specular);
-    sh.set("uExposure", s.exposure);
-    sh.set("uMode", int(s.mode));
-    sh.set("uBaseColorTex", 0);
-
-    const glm::mat4 base = userTransform(app) * normalizeTransform(app.model);
-    glActiveTexture(GL_TEXTURE0);
-    for (const auto& p : app.model.primitives) {
-        glm::mat4 m = base * p.transform;
-        sh.set("uModel", m);
-        sh.set("uNormalMatrix", glm::transpose(glm::inverse(glm::mat3(m))));
-        sh.set("uBaseColor", p.baseColor);
-        sh.set("uHasTexture", p.baseColorTexture ? 1 : 0);
-        glBindTexture(GL_TEXTURE_2D, p.baseColorTexture);
-        glBindVertexArray(p.vao);
-        glDrawElements(GL_TRIANGLES, p.indexCount, GL_UNSIGNED_INT, nullptr);
-    }
-    glBindVertexArray(0);
-}
-
-// Writes the back buffer to a PNG (for docs and visual regression checks) and quits.
+// Writes the window's pixels to a PNG and quits (docs, comparisons, checks).
 void saveScreenshot(App& app, int w, int h) {
     std::vector<unsigned char> px(size_t(w) * size_t(h) * 4);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
     stbi_flip_vertically_on_write(1);
@@ -239,25 +241,98 @@ void frame(void* userData) {
         app.pendingLoad.clear();
     }
 
+    double now = glfwGetTime();
+    float dt = app.time > 0.0 ? float(now - app.time) : 0.0f;
+    app.time = now;
+    if (app.scene.turntable) app.turntableAngle = std::fmod(app.turntableAngle + app.scene.turntableSpeed * dt, 360.0f);
+
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
 
     int fbW, fbH, winW, winH;
     glfwGetFramebufferSize(app.window, &fbW, &fbH);
     glfwGetWindowSize(app.window, &winW, &winH);
-    handleCameraInput(app, float(winH));
-    drawPanel(app);
+    const float aspect = float(fbW) / float(std::max(fbH, 1));
+    const glm::mat4 view = app.camera.view();
+    const glm::mat4 proj = app.camera.projection(aspect);
 
-    glViewport(0, 0, fbW, fbH);
-    glClearColor(app.s.background.r, app.s.background.g, app.s.background.b, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    drawModel(app, fbW, fbH);
+    if (!app.hideUi) {
+        ui::drawPanel(app);
+        handleGizmo(app, view, proj);
+    }
+    handleKeys(app);
+    handleMouse(app, float(winH));
+    ui::drawOverlay(app);
+
+    // An edit is finished once no widget or gizmo is being dragged: record it for undo.
+    if (!ImGui::IsAnyItemActive() && !ImGuizmo::IsUsing() && !(app.doc == app.committed)) {
+        app.history.push(app.committed);
+        app.committed = app.doc;
+    }
+
+    // The turntable spins the model about its own position. Stepping the angle
+    // (e.g. 12 fps) gives the held-frame feel of hand-drawn animation.
+    float spin = app.turntableAngle;
+    if (app.scene.turntableFps >= 0.5f) {
+        float stepDeg = std::abs(app.scene.turntableSpeed) / app.scene.turntableFps;
+        if (stepDeg > 0.0f) spin = std::floor(spin / stepDeg) * stepDeg;
+    }
+    const Transform& xf = app.doc.transform;
+    glm::mat4 user = glm::translate(glm::mat4(1.0f), xf.translate) *
+                     glm::rotate(glm::mat4(1.0f), glm::radians(spin), glm::vec3(0, 1, 0)) *
+                     glm::translate(glm::mat4(1.0f), -xf.translate) * xf.matrix();
+    const glm::mat4 normalize = normalizeTransform(app.model);
+
+    render::FrameInputs in;
+    in.view = view;
+    in.projection = proj;
+    in.cameraPos = app.camera.position();
+    in.nearPlane = app.camera.distance * 0.01f;
+    in.farPlane = app.camera.distance * 100.0f;
+    in.modelMatrix = user * normalize;
+    in.objectMatrix = normalize;
+
+    // Anchor for "anchored" patterns: the model's center on screen, and how big
+    // the model appears relative to the default framing.
+    glm::vec4 centerWorld = user * glm::vec4(0, 0, 0, 1);
+    glm::vec4 clip = proj * view * centerWorld;
+    glm::vec2 ndc = clip.w > 0.0f ? glm::vec2(clip) / clip.w : glm::vec2(0.0f);
+    in.anchorPx = (ndc * 0.5f + 0.5f) * glm::vec2(float(fbW), float(fbH));
+    float meanScale = (std::abs(xf.scale.x) + std::abs(xf.scale.y) + std::abs(xf.scale.z)) / 3.0f;
+    float depth = std::max(glm::length(glm::vec3(centerWorld) - in.cameraPos), 1e-3f);
+    // Also scale with resolution, so a pattern looks the same on a high-DPI screen.
+    float dpi = float(fbH) / float(std::max(winH, 1));
+    in.anchorZoom = referenceDistance(app.camera) * meanScale / depth * dpi;
+
+    const SceneSettings& sc = app.scene;
+    float az = glm::radians(sc.lightAzimuth), el = glm::radians(sc.lightElevation);
+    in.lightDir = glm::normalize(glm::vec3(std::cos(el) * std::sin(az), std::sin(el), std::cos(el) * std::cos(az)));
+    in.lightColor = sc.lightColor * sc.lightIntensity;
+    in.skyColor = sc.skyColor;
+    in.groundColor = sc.groundColor;
+    in.exposure = sc.exposure;
+    in.shininess = sc.shininess;
+    in.specular = sc.specular;
+    in.referenceBackground = sc.referenceBackground;
+    in.cullBackFaces = sc.cullBackFaces;
+
+    in.left = {app.doc.stylized, &app.doc.style, app.doc.referenceMode};
+    in.split = sc.compare;
+    in.splitPx = int(sc.split * float(fbW));
+    const auto& list = style::presets();
+    if (sc.compareWith >= 0 && sc.compareWith < int(list.size()))
+        in.right = {true, &list[size_t(sc.compareWith)], app.doc.referenceMode};
+    else
+        in.right = {false, nullptr, render::ReferenceMode::Pbr};
+
+    app.renderer.render(app.model, in, fbW, fbH);
 
     ImGui::Render();
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    // A few frames in, so ImGui has laid out its window.
-    if (!app.screenshotPath.empty() && ++app.frameIndex == 10) saveScreenshot(app, fbW, fbH);
+    // A few frames in, so ImGui has laid out its windows.
+    if (!app.screenshotPath.empty() && ++app.frameIndex == app.captureFrame) saveScreenshot(app, fbW, fbH);
     glfwSwapBuffers(app.window);
 }
 
@@ -268,6 +343,30 @@ void findAssets(const char* argv0) {
     if (!argv0 || fs::exists("assets", ec)) return;
     fs::path dir = fs::absolute(argv0, ec).parent_path();
     if (!ec && fs::exists(dir / "assets", ec)) fs::current_path(dir, ec);
+}
+
+int presetIndex(const std::string& name) {
+    const auto& list = style::presets();
+    for (size_t i = 0; i < list.size(); ++i) {
+        std::string a = list[i].name, b = name;
+        for (auto& c : a) c = char(std::tolower(static_cast<unsigned char>(c)));
+        for (auto& c : b) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (a == b) return int(i);
+    }
+    return -1;
+}
+
+void printUsage() {
+    std::printf(
+        "Usage: lookdev [model.glb | sphere | torus | cube] [options]\n"
+        "  --style <name|file.json>   start with a preset or saved style\n"
+        "  --reference <mode>         reference shading: phong, pbr, basecolor, normals, uvs\n"
+        "  --compare <name|reference> split screen against a preset or reference shading\n"
+        "  --yaw <deg> --pitch <deg>  camera angle; --zoom <factor> moves closer (>1) or away\n"
+        "  --screenshot <out.png>     render a few frames, save, quit\n"
+        "  --clean                    hide the panel and gizmo\n"
+        "  --export-presets <folder>  write the built-in styles as JSON and quit\n"
+        "  --size <W>x<H>             window size\n");
 }
 
 }  // namespace
@@ -289,11 +388,10 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 #endif
-    glfwWindowHint(GLFW_SAMPLES, 4);
 
     static App app;  // static: must outlive main() on the web
     g_app = &app;
-    app.window = glfwCreateWindow(1280, 800, "Lookdev", nullptr, nullptr);
+    app.window = glfwCreateWindow(1440, 900, "Lookdev", nullptr, nullptr);
     if (!app.window) { glfwTerminate(); return 1; }
     glfwMakeContextCurrent(app.window);
 #ifndef __EMSCRIPTEN__
@@ -308,34 +406,71 @@ int main(int argc, char** argv) {
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui::GetIO().IniFilename = nullptr;  // no imgui.ini next to the exe
+    ImGui::GetIO().IniFilename = nullptr;
     ImGui::StyleColorsDark();
+    ImGui::GetStyle().WindowRounding = 6.0f;
+    ImGui::GetStyle().FrameRounding = 3.0f;
     ImGui_ImplGlfw_InitForOpenGL(app.window, true);
     ImGui_ImplOpenGL3_Init(LOOKDEV_GLSL_VERSION);
 
-    reloadShaders(app);
-    // Usage: lookdev [model.glb | torus | cube] [--mode lit|basecolor|normals|uvs] [--screenshot out.png]
+    std::string err;
+    if (!app.renderer.init(err)) setStatus(app, err);
+
+    float yaw = NAN, pitch = NAN, zoom = 1.0f;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--screenshot" && i + 1 < argc) app.screenshotPath = argv[++i];
-        else if (a == "--mode" && i + 1 < argc) {
-            std::string m = argv[++i];
-            app.s.mode = m == "basecolor" ? ViewMode::BaseColor
-                       : m == "normals"   ? ViewMode::Normals
-                       : m == "uvs"       ? ViewMode::UVs
-                                          : ViewMode::Lit;
-        } else if (a == "torus") setModel(app, scene::makeTorus());
+        auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
+        if (a == "--help" || a == "-h") { printUsage(); return 0; }
+        else if (a == "--export-presets") {  // writes every built-in look as an example file
+            std::string dir = next();
+            for (const auto& s : style::presets()) {
+                app.doc.style = s;
+                saveStyle(app, dir + "/");
+            }
+            return 0;
+        }
+        else if (a == "--screenshot") app.screenshotPath = next();
+        else if (a == "--clean") app.hideUi = true;
+        else if (a == "--capture-frame") app.captureFrame = std::max(1, std::stoi(next()));
+        else if (a == "--size") {
+            int w = 0, h = 0;
+            if (std::sscanf(next().c_str(), "%dx%d", &w, &h) == 2 && w > 0 && h > 0) glfwSetWindowSize(app.window, w, h);
+        }
+        else if (a == "--yaw") yaw = std::stof(next());
+        else if (a == "--pitch") pitch = std::stof(next());
+        else if (a == "--zoom") zoom = std::stof(next());
+        else if (a == "--style") {
+            std::string s = next();
+            int idx = presetIndex(s);
+            if (idx >= 0) applyPreset(app, idx); else loadStyle(app, s);
+        } else if (a == "--reference") {
+            std::string m = next();
+            app.doc.stylized = false;
+            app.doc.referenceMode = m == "phong" ? render::ReferenceMode::BlinnPhong
+                                  : m == "basecolor" ? render::ReferenceMode::BaseColor
+                                  : m == "normals" ? render::ReferenceMode::Normals
+                                  : m == "uvs" ? render::ReferenceMode::UVs
+                                  : render::ReferenceMode::Pbr;
+        } else if (a == "--compare") {
+            app.scene.compare = true;
+            app.scene.compareWith = presetIndex(next());
+        } else if (a == "sphere") setModel(app, scene::makeSphere());
+        else if (a == "torus") setModel(app, scene::makeTorus());
         else if (a == "cube") setModel(app, scene::makeCube());
         else loadModelFile(app, a);
     }
-    if (app.model.empty()) setModel(app, scene::makeSphere());
+    if (app.model.empty()) setModel(app, scene::makeTorus());
+    if (!std::isnan(yaw)) app.camera.yaw = glm::radians(yaw);
+    if (!std::isnan(pitch)) app.camera.pitch = glm::radians(pitch);
+    app.camera.distance /= zoom;
+    app.committed = app.doc;
 
 #ifdef __EMSCRIPTEN__
     emscripten_set_main_loop_arg(frame, &app, 0, true);
 #else
     while (!glfwWindowShouldClose(app.window)) frame(&app);
     app.model.destroy();
-    app.shader.destroy();
+    app.renderer.shutdown();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

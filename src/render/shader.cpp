@@ -80,6 +80,7 @@ void Shader::destroy() {
 
 void Shader::set(const char* n, int v) const { glUniform1i(loc(n), v); }
 void Shader::set(const char* n, float v) const { glUniform1f(loc(n), v); }
+void Shader::set(const char* n, const glm::vec2& v) const { glUniform2fv(loc(n), 1, glm::value_ptr(v)); }
 void Shader::set(const char* n, const glm::vec3& v) const { glUniform3fv(loc(n), 1, glm::value_ptr(v)); }
 void Shader::set(const char* n, const glm::vec4& v) const { glUniform4fv(loc(n), 1, glm::value_ptr(v)); }
 void Shader::set(const char* n, const glm::mat3& m) const { glUniformMatrix3fv(loc(n), 1, GL_FALSE, glm::value_ptr(m)); }

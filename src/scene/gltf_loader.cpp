@@ -2,7 +2,7 @@
 
 #include <cstring>
 #include <filesystem>
-#include <unordered_map>
+#include <map>
 
 #include <cgltf.h>
 #include <glm/gtc/type_ptr.hpp>
@@ -11,13 +11,13 @@
 namespace scene {
 namespace {
 
-// Uploads an RGBA8 image as an sRGB texture with mipmaps.
-GLuint uploadTexture(const unsigned char* pixels, int w, int h) {
+// Uploads an RGBA8 image with mipmaps. Color maps are sRGB; data maps (metal/rough) are linear.
+GLuint uploadTexture(const unsigned char* pixels, int w, int h, bool srgb) {
     GLuint tex = 0;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    glTexImage2D(GL_TEXTURE_2D, 0, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -29,7 +29,7 @@ GLuint uploadTexture(const unsigned char* pixels, int w, int h) {
 
 // Decodes a glTF image, either embedded in a buffer view (.glb, data URI) or
 // a file next to the .gltf. Returns 0 if it can't be read.
-GLuint loadImage(const cgltf_image* img, const std::filesystem::path& baseDir) {
+GLuint loadImage(const cgltf_image* img, const std::filesystem::path& baseDir, bool srgb) {
     int w = 0, h = 0, comp = 0;
     unsigned char* pixels = nullptr;
     if (img->buffer_view && img->buffer_view->buffer->data) {
@@ -43,7 +43,7 @@ GLuint loadImage(const cgltf_image* img, const std::filesystem::path& baseDir) {
         pixels = stbi_load((baseDir / uri).string().c_str(), &w, &h, &comp, 4);
     }
     if (!pixels) return 0;
-    GLuint tex = uploadTexture(pixels, w, h);
+    GLuint tex = uploadTexture(pixels, w, h, srgb);
     stbi_image_free(pixels);
     return tex;
 }
@@ -68,7 +68,19 @@ bool loadGltf(const std::string& path, Model& out, std::string& error) {
     model.name = std::filesystem::path(path).filename().string();
     model.boundsMin = glm::vec3(1e30f);
     model.boundsMax = glm::vec3(-1e30f);
-    std::unordered_map<const cgltf_image*, GLuint> imageCache;
+    // Keyed by image and color space: one image could in theory serve both roles.
+    std::map<std::pair<const cgltf_image*, bool>, GLuint> imageCache;
+    auto texture = [&](const cgltf_texture_view& view, bool srgb) -> GLuint {
+        if (!view.texture || !view.texture->image) return 0;
+        auto key = std::make_pair(static_cast<const cgltf_image*>(view.texture->image), srgb);
+        auto it = imageCache.find(key);
+        if (it == imageCache.end()) {
+            GLuint tex = loadImage(view.texture->image, baseDir, srgb);
+            if (tex) model.textures.push_back(tex);
+            it = imageCache.emplace(key, tex).first;
+        }
+        return it->second;
+    };
 
     std::vector<Vertex> verts;
     std::vector<uint32_t> indices;
@@ -122,16 +134,10 @@ bool loadGltf(const std::string& path, Model& out, std::string& error) {
             if (const cgltf_material* mat = prim.material; mat && mat->has_pbr_metallic_roughness) {
                 const auto& pbr = mat->pbr_metallic_roughness;
                 p.baseColor = glm::make_vec4(pbr.base_color_factor);
-                if (pbr.base_color_texture.texture && pbr.base_color_texture.texture->image) {
-                    const cgltf_image* img = pbr.base_color_texture.texture->image;
-                    auto it = imageCache.find(img);
-                    if (it == imageCache.end()) {
-                        GLuint tex = loadImage(img, baseDir);
-                        if (tex) model.textures.push_back(tex);
-                        it = imageCache.emplace(img, tex).first;
-                    }
-                    p.baseColorTexture = it->second;
-                }
+                p.baseColorTexture = texture(pbr.base_color_texture, true);
+                p.metallic = pbr.metallic_factor;
+                p.roughness = pbr.roughness_factor;
+                p.metalRoughTexture = texture(pbr.metallic_roughness_texture, false);
             }
             model.triangleCount += indices.size() / 3;
             model.primitives.push_back(p);

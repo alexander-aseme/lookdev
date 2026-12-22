@@ -1,0 +1,101 @@
+{
+  "bands": {
+    "colorSource": "Palette",
+    "colors": [
+      [
+        0.17,
+        0.29,
+        0.56
+      ],
+      [
+        0.24,
+        0.39,
+        0.7
+      ],
+      [
+        1.0,
+        1.0,
+        1.0
+      ],
+      [
+        1.0,
+        1.0,
+        1.0
+      ]
+    ],
+    "count": 2,
+    "offset": 0.0,
+    "softness": 0.0,
+    "wrap": 0.2
+  },
+  "format": "lookdev-style",
+  "glow": {
+    "color": [
+      0.3,
+      0.8,
+      1.0
+    ],
+    "opacity": 1.0,
+    "power": 2.5,
+    "strength": 0.0
+  },
+  "highlights": {
+    "rim": 0.0,
+    "rimColor": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "rimWidth": 0.3,
+    "specColor": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "specSize": 0.15,
+    "specular": 0.0
+  },
+  "name": "Drafting",
+  "outline": {
+    "color": [
+      0.86,
+      0.93,
+      1.0
+    ],
+    "depth": 1.0,
+    "enabled": true,
+    "normal": 1.0,
+    "offset": [
+      0.0,
+      0.0
+    ],
+    "width": 1.2
+  },
+  "pattern": {
+    "angle": 45.0,
+    "bias": 0.15,
+    "contrast": 1.4,
+    "inLights": false,
+    "ink": [
+      0.72,
+      0.83,
+      1.0
+    ],
+    "scale": 4.0,
+    "space": "Anchored",
+    "type": "Lines"
+  },
+  "post": {
+    "background": [
+      0.12,
+      0.21,
+      0.44
+    ],
+    "colorShift": 0.0,
+    "paperGrain": 0.05,
+    "scanlineSpacing": 4.0,
+    "scanlines": 0.0,
+    "vignette": 0.0
+  },
+  "version": 1
+}

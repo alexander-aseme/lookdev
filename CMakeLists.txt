@@ -44,7 +44,16 @@ FetchContent_Declare(imgui
   GIT_TAG        v1.91.9b
   GIT_SHALLOW    TRUE
   SOURCE_SUBDIR  none)
-FetchContent_MakeAvailable(glm cgltf stb imgui)
+FetchContent_Declare(imguizmo
+  GIT_REPOSITORY https://github.com/CedricGuillemet/ImGuizmo.git
+  GIT_TAG        master
+  GIT_SHALLOW    TRUE
+  SOURCE_SUBDIR  none)
+FetchContent_Declare(json
+  URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR  none)
+FetchContent_MakeAvailable(glm cgltf stb imgui imguizmo json)
 
 # Dear ImGui with the GLFW + OpenGL 3 backends.
 add_library(imgui STATIC
@@ -54,8 +63,28 @@ add_library(imgui STATIC
   ${imgui_SOURCE_DIR}/imgui_widgets.cpp
   ${imgui_SOURCE_DIR}/imgui_demo.cpp
   ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
-  ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
-target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+  ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+  ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp)
+target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends ${imguizmo_SOURCE_DIR}/src)
+
+# Warnings for our own code only.
+function(lookdev_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /utf-8)
+    target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+  endif()
+endfunction()
+
+# ---------------------------------------------------------------------------
+# Style data: presets, JSON files, undo. No OpenGL, so it is unit tested.
+# ---------------------------------------------------------------------------
+add_library(style STATIC
+  src/style/presets.cpp
+  src/style/style_io.cpp)
+target_include_directories(style PUBLIC src ${glm_SOURCE_DIR} PRIVATE ${json_SOURCE_DIR}/include)
+lookdev_warnings(style)
 
 # ---------------------------------------------------------------------------
 # The viewer.
@@ -63,20 +92,18 @@ target_include_directories(imgui PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/
 add_executable(lookdev
   src/main.cpp
   src/render/shader.cpp
+  src/render/framebuffer.cpp
+  src/render/renderer.cpp
+  src/ui/panel.cpp
   src/scene/mesh.cpp
   src/scene/gltf_loader.cpp
   src/scene/third_party_impl.cpp
 )
 target_include_directories(lookdev PRIVATE
   src ${glm_SOURCE_DIR} ${cgltf_SOURCE_DIR} ${stb_SOURCE_DIR})
-target_link_libraries(lookdev PRIVATE imgui)
+target_link_libraries(lookdev PRIVATE imgui style)
 target_compile_definitions(lookdev PRIVATE GLM_ENABLE_EXPERIMENTAL)
-if(MSVC)
-  target_compile_options(lookdev PRIVATE /W4 /utf-8)
-  target_compile_definitions(lookdev PRIVATE _CRT_SECURE_NO_WARNINGS)
-else()
-  target_compile_options(lookdev PRIVATE -Wall -Wextra)
-endif()
+lookdev_warnings(lookdev)
 
 if(EMSCRIPTEN)
   # Emscripten ships its own GLFW on top of the browser canvas.
@@ -111,4 +138,15 @@ else()
   add_custom_command(TARGET lookdev POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:lookdev>/assets)
+endif()
+
+# ---------------------------------------------------------------------------
+# Tests (native only).
+# ---------------------------------------------------------------------------
+if(NOT EMSCRIPTEN)
+  enable_testing()
+  add_executable(style_tests tests/style_tests.cpp)
+  target_link_libraries(style_tests PRIVATE style)
+  lookdev_warnings(style_tests)
+  add_test(NAME style_tests COMMAND style_tests)
 endif()
