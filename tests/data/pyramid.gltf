@@ -1,0 +1,13 @@
+{
+  "asset": {"version": "2.0", "generator": "lookdev test data"},
+  "scene": 0, "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0, "rotation": [0, 0, 0.3826834, 0.9238795], "translation": [5, 2, 0]}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.9, 0.35, 0.2, 1.0]}}],
+  "buffers": [{"byteLength": 96, "uri": "data:application/octet-stream;base64,AACAvwAAAAAAAIC/AACAPwAAAAAAAIC/AACAPwAAAAAAAIA/AACAvwAAAAAAAIA/AAAAAAAAwD8AAAAAAAABAAIAAAACAAMAAwACAAQAAgABAAQAAQAAAAQAAAADAAQA"}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 60}, {"buffer": 0, "byteOffset": 60, "byteLength": 36}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 5, "type": "VEC3", "min": [-1, 0, -1], "max": [1, 1.5, 1]},
+    {"bufferView": 1, "componentType": 5123, "count": 18, "type": "SCALAR"}
+  ]
+}
