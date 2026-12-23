@@ -23,7 +23,7 @@ jobs:
           - { name: macOS, os: macos-latest }
           - { name: Windows, os: windows-latest }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install GLFW's build dependencies
         if: runner.os == 'Linux'
@@ -44,7 +44,7 @@ jobs:
     name: Web (Emscripten)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: mymindstorm/setup-emsdk@v14
 
       - name: Build
