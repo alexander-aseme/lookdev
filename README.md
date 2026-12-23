@@ -35,9 +35,8 @@ pattern can be placed in three spaces:
 - **Object**: cells are fixed to the surface (projected along the dominant object-space normal axis).
   Fully stable under rotation, at the cost of stretching and seams on curved surfaces.
 
-The anchored mode is the compromise most stylized games use. The remaining
-artifact, marks sliding while the model *rotates*, is the next thing to solve
-(see Next steps).
+The anchored mode is the compromise most stylized games use: marks still slide
+when the model rotates, which is where Object space helps.
 
 ## Features
 
@@ -121,10 +120,3 @@ tests/                  style tests, small hand-made glTF files
 presets/                the built-in looks as JSON files
 ```
 
-## Next steps
-
-- Rotation-stable halftone: blend between pattern frames as the model turns, or anchor cells to the surface
-  while keeping screen-space dot size
-- Bloom for glow-heavy looks
-- More layers from the reference set: wireframe, cell-noise (stained glass), glyphs (ASCII)
-- GPU timer queries in the panel for a per-pass frame breakdown
