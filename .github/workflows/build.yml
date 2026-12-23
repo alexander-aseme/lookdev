@@ -50,7 +50,12 @@ jobs:
       - name: Build
         run: |
           emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-web --parallel
+          # Surface compiler errors as annotations (readable without opening the log).
+          set -o pipefail
+          cmake --build build-web --parallel 2>&1 | tee build.log || {
+            grep -E "error|undefined symbol" build.log | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
 
       - name: Package
         run: |
