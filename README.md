@@ -5,6 +5,8 @@ render it as a comic print, a pencil sketch, a noir ink drawing, a hologram and
 more. Every look is a preset of **one layered shader**, so new looks are data,
 not code: they can be tweaked live, saved as JSON, undone and compared side by side.
 
+**[Try it in the browser](https://alexander-aseme.github.io/lookdev/)** (needs WebGL 2; drop a `.glb` onto the page to view your own model)
+
 C++20 · OpenGL 3.3 / WebGL 2 · GLFW · Dear ImGui · ImGuizmo · cgltf · glm · nlohmann/json · Emscripten
 
 ![The ten built-in looks](docs/presets.png)
