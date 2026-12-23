@@ -28,6 +28,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
 #endif
 
 // ---------------------------------------------------------------------------
@@ -236,6 +237,15 @@ void saveScreenshot(App& app, int w, int h) {
 void frame(void* userData) {
     App& app = *static_cast<App*>(userData);
     glfwPollEvents();
+#ifdef __EMSCRIPTEN__
+    // The page sizes the canvas with CSS (full window); match the GL drawing size to it.
+    double cssW = 0.0, cssH = 0.0;
+    emscripten_get_element_css_size("#canvas", &cssW, &cssH);
+    int curW = 0, curH = 0;
+    glfwGetWindowSize(app.window, &curW, &curH);
+    if (cssW >= 1.0 && cssH >= 1.0 && (int(cssW) != curW || int(cssH) != curH))
+        glfwSetWindowSize(app.window, int(cssW), int(cssH));
+#endif
     if (!app.pendingLoad.empty()) {
         loadModelFile(app, app.pendingLoad);
         app.pendingLoad.clear();

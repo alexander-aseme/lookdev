@@ -115,7 +115,10 @@ if(EMSCRIPTEN)
     -sMIN_WEBGL_VERSION=2
     -sMAX_WEBGL_VERSION=2
     -sALLOW_MEMORY_GROWTH=1
-    --preload-file ${CMAKE_SOURCE_DIR}/assets@/assets)
+    --shell-file ${CMAKE_SOURCE_DIR}/web/shell.html
+    --preload-file ${CMAKE_SOURCE_DIR}/assets@/assets
+    --preload-file ${CMAKE_SOURCE_DIR}/presets@/presets)
+  set_property(TARGET lookdev APPEND PROPERTY LINK_DEPENDS ${CMAKE_SOURCE_DIR}/web/shell.html)
 else()
   set(GLFW_BUILD_DOCS     OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_TESTS    OFF CACHE BOOL "" FORCE)

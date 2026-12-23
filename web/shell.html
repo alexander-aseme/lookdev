@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lookdev: stylized rendering in the browser</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1c21; }
+    #canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+    #status {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #cfcfd6; font: 15px/1.4 system-ui, sans-serif; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="status">Loading…</div>
+  <script>
+    var statusEl = document.getElementById('status');
+    var Module = {
+      canvas: document.getElementById('canvas'),
+      setStatus: function (text) {
+        statusEl.textContent = text;
+        statusEl.style.display = text ? 'flex' : 'none';
+      },
+      onAbort: function () { Module.setStatus('Something went wrong. This page needs a browser with WebGL 2.'); },
+    };
+    if (!document.createElement('canvas').getContext('webgl2')) Module.onAbort();
+    // Keyboard shortcuts need the canvas focused.
+    Module.canvas.addEventListener('mousedown', function () { Module.canvas.focus(); });
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>
